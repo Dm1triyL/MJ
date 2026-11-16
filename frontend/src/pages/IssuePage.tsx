@@ -30,6 +30,9 @@ import type { Comment } from '../api/comments'
 
 import { getProjects } from '../api/projects'
 import type { Project } from '../api/projects'
+import { getUsers } from '../api/users'
+import UserPicker from '../components/UserPicker'
+import type { User } from '../types/auth'
 
 type EditableField =
   | 'summary'
@@ -48,12 +51,17 @@ function formatDate(value: string | null | undefined) {
   return new Date(value).toLocaleString()
 }
 
-export default function IssuePage() {
+type IssuePageProps = {
+  currentUser: { id: number } | null
+}
+
+export default function IssuePage({ currentUser }: IssuePageProps) {
   const { issueId } = useParams()
   const navigate = useNavigate()
 
   const [issue, setIssue] = useState<Issue | null>(null)
   const [project, setProject] = useState<Project | null>(null)
+  const [users, setUsers] = useState<User[]>([])
   const [comments, setComments] = useState<Comment[]>([])
   const [history, setHistory] = useState<IssueHistory[]>([])
   const [subtasks, setSubtasks] = useState<Issue[]>([])
@@ -66,6 +74,8 @@ export default function IssuePage() {
   const [editingField, setEditingField] = useState<EditableField | null>(null)
   const [editValue, setEditValue] = useState('')
   const [isSavingField, setIsSavingField] = useState(false)
+  const [isEditingAssignee, setIsEditingAssignee] = useState(false)
+  const [assigneeDraft, setAssigneeDraft] = useState<number | null>(null)
 
   // Delete
   const [isDeleting, setIsDeleting] = useState(false)
@@ -103,16 +113,19 @@ export default function IssuePage() {
         loadedComments,
         loadedHistory,
         loadedProjects,
+        loadedUsers,
       ] = await Promise.all([
         getIssue(id),
         getComments(id),
         getIssueHistory(id),
         getProjects(),
+        getUsers(),
       ])
 
       const projectIssues = await getIssues(loadedIssue.project_id)
 
       setIssue(loadedIssue)
+      setUsers(loadedUsers)
       setComments(loadedComments)
       setHistory(loadedHistory)
 
@@ -231,6 +244,26 @@ export default function IssuePage() {
     }
   }
 
+  async function saveAssignee() {
+    if (!issue) return
+
+    setIsSavingField(true)
+    setActionError(null)
+    try {
+      const updatedIssue = await updateIssue(issue.id, {
+        assignee_id: assigneeDraft,
+      })
+      setIssue(updatedIssue)
+      setIsEditingAssignee(false)
+      setHistory(await getIssueHistory(issue.id))
+    } catch (err) {
+      console.error(err)
+      setActionError('Не удалось изменить ответственного.')
+    } finally {
+      setIsSavingField(false)
+    }
+  }
+
   function handleEditKeyDown(
     event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
     field: EditableField,
@@ -263,7 +296,7 @@ export default function IssuePage() {
 
     try {
       await deleteIssue(issue.id)
-      navigate(`/projects/${issue.project_id}`)
+      navigate(`/projects/${issue.project_id}/board`)
     } catch (err) {
       console.error(err)
       setActionError('Не удалось удалить задачу.')
@@ -281,7 +314,6 @@ export default function IssuePage() {
 
     try {
       const createdComment = await createComment(issue.id, {
-        author_id: 1,
         body: newComment.trim(),
       })
 
@@ -352,7 +384,8 @@ export default function IssuePage() {
       description: subtaskDescription.trim() || null,
       status: 'To Do',
       priority: subtaskPriority,
-      reporter_id: 1,
+      reporter_id: currentUser?.id ?? null,
+      assignee_id: currentUser?.id ?? null,
     }
 
     try {
@@ -574,6 +607,31 @@ export default function IssuePage() {
   }
 
   const issueKey = `${project?.key ?? issue.project_id}-${issue.number}`
+  const getUserName = (userId: number | null | undefined) => {
+    if (userId === null || userId === undefined) {
+      return 'Unassigned'
+    }
+
+    const match = users.find((user) => user.id === userId)
+    return match ? match.full_name || match.username : `User #${userId}`
+  }
+  const getHistoryValue = (
+    fieldName: string | null,
+    value: string | null,
+  ) => {
+    if (fieldName !== 'assignee_id') {
+      return value ?? '—'
+    }
+
+    if (value === null) {
+      return 'Unassigned'
+    }
+
+    const userId = Number(value)
+    return Number.isInteger(userId) ? getUserName(userId) : value
+  }
+  const getHistoryActorName = (actorId: number | null) =>
+    actorId === null ? 'Unknown user' : getUserName(actorId)
 
   return (
     <div className="w-full p-6">
@@ -581,7 +639,7 @@ export default function IssuePage() {
 
       <div className="mb-6">
         <Link
-          to={`/projects/${issue.project_id}`}
+          to={`/projects/${issue.project_id}/board`}
           className="text-sm text-blue-600 hover:underline"
         >
           ← {project?.name ?? 'Проект'}
@@ -691,9 +749,56 @@ export default function IssuePage() {
 
                 <div className="border-b border-gray-200 py-3">
                   <div className="mb-2 text-sm font-medium text-gray-500">
-                    Assignee ID
+                    Assignee
                   </div>
-                  <div>{issue.assignee_id ?? '—'}</div>
+                  {isEditingAssignee ? (
+                    <div className="space-y-2">
+                      <UserPicker
+                        users={users.filter((user) => user.is_active)}
+                        value={assigneeDraft}
+                        allowUnassigned
+                        onChange={(value) =>
+                          setAssigneeDraft(typeof value === 'number' ? value : null)
+                        }
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void saveAssignee()}
+                          disabled={isSavingField}
+                          className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-50"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingAssignee(false)}
+                          disabled={isSavingField}
+                          className="rounded border px-3 py-1"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAssigneeDraft(issue.assignee_id)
+                        setIsEditingAssignee(true)
+                      }}
+                      className="rounded p-1 text-left hover:bg-gray-100"
+                    >
+                      {getUserName(issue.assignee_id)} <span className="text-gray-400">✎</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="border-b border-gray-200 py-3">
+                  <div className="mb-2 text-sm font-medium text-gray-500">
+                    Reporter
+                  </div>
+                  <div>{getUserName(issue.reporter_id)}</div>
                 </div>
 
                 <div className="border-b border-gray-200 py-3">
@@ -927,7 +1032,7 @@ export default function IssuePage() {
                       <div key={comment.id} className="py-4">
                         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                           <div className="text-xs text-gray-500">
-                            User #{comment.author_id}
+                            {getUserName(comment.author_id)}
                             {' · '}
                             {formatDate(comment.created_at)}
                           </div>
@@ -1020,7 +1125,7 @@ export default function IssuePage() {
                         <div className="mb-1 text-xs text-gray-500">
                           {formatDate(item.created_at)}
                           {' · '}
-                          User #{item.actor_id ?? '—'}
+                          {getHistoryActorName(item.actor_id)}
                         </div>
 
                         {item.action === 'created' ? (
@@ -1028,17 +1133,19 @@ export default function IssuePage() {
                         ) : (
                           <div>
                             <p className="text-sm font-medium">
-                              {item.field_name ?? item.action}
+                              {item.field_name === 'assignee_id'
+                                ? 'Assignee'
+                                : item.field_name ?? item.action}
                             </p>
 
                             {item.field_name && (
                               <div className="mt-1 break-words text-sm">
                                 <span className="text-gray-500">
-                                  {item.old_value ?? '—'}
+                                  {getHistoryValue(item.field_name, item.old_value)}
                                 </span>
                                 {' → '}
                                 <span>
-                                  {item.new_value ?? '—'}
+                                  {getHistoryValue(item.field_name, item.new_value)}
                                 </span>
                               </div>
                             )}

@@ -4,7 +4,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class CommentCreate(BaseModel):
-    author_id: int
     body: str = Field(min_length=1)
 
 

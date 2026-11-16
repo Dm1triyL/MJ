@@ -3,6 +3,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.database import engine
+from app.core.security import get_current_user
 from app.models.issue import Issue
 from app.models.project import Project
 from app.models.user import User
@@ -16,6 +17,7 @@ from app.schemas.issue_history import IssueHistoryRead
 router = APIRouter(
     prefix="/issues",
     tags=["Issues"],
+    dependencies=[Depends(get_current_user)],
 )
 
 
@@ -131,8 +133,8 @@ def generate_issue_number(
 def create_issue(
     issue_data: IssueCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    # Проверяем существование проекта
     project = db.get(Project, issue_data.project_id)
 
     if project is None:
@@ -141,21 +143,21 @@ def create_issue(
             detail="Project not found",
         )
 
-    # Проверяем автора задачи
-    reporter = db.get(User, issue_data.reporter_id)
+    reporter_id = issue_data.reporter_id or current_user.id
+    reporter = db.get(User, reporter_id)
 
     if reporter is None:
         raise HTTPException(
             status_code=404,
             detail="Reporter not found",
         )
-    # Проверяем принадлежность спринта проекту
+
     validate_sprint_relationship(
         db=db,
         project_id=issue_data.project_id,
         sprint_id=issue_data.sprint_id,
     )
-    # Проверяем исполнителя, если он указан
+
     if issue_data.assignee_id is not None:
         assignee = db.get(User, issue_data.assignee_id)
 
@@ -164,37 +166,37 @@ def create_issue(
                 status_code=404,
                 detail="Assignee not found",
             )
+        if not assignee.is_active:
+            raise HTTPException(status_code=400, detail="Assignee is inactive")
 
-    # Проверяем родительскую задачу, если она указана
     validate_parent_relationship(
-    db=db,
-    project_id=issue_data.project_id,
-    child_type=issue_data.issue_type,
-    parent_id=issue_data.parent_id,
-)
+        db=db,
+        project_id=issue_data.project_id,
+        child_type=issue_data.issue_type,
+        parent_id=issue_data.parent_id,
+    )
 
-
-  
     try:
-        # Получаем уникальный номер внутри проекта
         issue_number = generate_issue_number(
             db,
             issue_data.project_id,
         )
 
-        # Создаём задачу
+        payload = issue_data.model_dump(exclude={"reporter_id"})
         new_issue = Issue(
-            **issue_data.model_dump(),
+            **payload,
+            reporter_id=reporter_id,
             number=issue_number,
         )
 
         db.add(new_issue)
         db.flush()
         add_issue_history(
-         db=db,
-         issue_id=new_issue.id,
-         action="created",
-         new_value=new_issue.summary,
+            db=db,
+            issue_id=new_issue.id,
+            action="created",
+            new_value=new_issue.summary,
+            actor_id=current_user.id,
         )
         db.commit()
         db.refresh(new_issue)
@@ -212,6 +214,8 @@ def search_issues(
     status: str | None = None,
     priority: str | None = None,
     issue_type: str | None = None,
+    assignee_id: int | None = None,
+    reporter_id: int | None = None,
     db: Session = Depends(get_db),
 ):
     query = db.query(Issue)
@@ -226,6 +230,12 @@ def search_issues(
             )
 
         query = query.filter(Issue.project_id == project_id)
+
+    if assignee_id is not None:
+        query = query.filter(Issue.assignee_id == assignee_id)
+
+    if reporter_id is not None:
+        query = query.filter(Issue.reporter_id == reporter_id)
 
     if status is not None:
         query = query.filter(Issue.status == status)
@@ -242,30 +252,30 @@ def search_issues(
     ).all()
 
 
-
 @router.get("/", response_model=list[IssueRead])
 def get_issues(
-    project_id: int,
+    project_id: int | None = None,
+    assignee_id: int | None = None,
     db: Session = Depends(get_db),
 ):
-    # Проверяем существование проекта
-    project = db.get(Project, project_id)
+    if project_id is not None:
+        project = db.get(Project, project_id)
 
-    if project is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Project not found",
-        )
+        if project is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Project not found",
+            )
 
-    # Получаем задачи проекта
-    issues = (
-        db.query(Issue)
-        .filter(Issue.project_id == project_id)
-        .order_by(Issue.number)
-        .all()
-    )
+    query = db.query(Issue)
 
-    return issues
+    if project_id is not None:
+        query = query.filter(Issue.project_id == project_id)
+
+    if assignee_id is not None:
+        query = query.filter(Issue.assignee_id == assignee_id)
+
+    return query.order_by(Issue.number).all()
 
 @router.get("/{issue_id}", response_model=IssueRead)
 def get_issue(
@@ -319,6 +329,7 @@ def update_issue(
     issue_id: int,
     issue_data: IssueUpdate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     issue = db.get(Issue, issue_id)
 
@@ -396,6 +407,8 @@ def update_issue(
                 status_code=404,
                 detail="Assignee not found",
             )
+        if not assignee.is_active:
+            raise HTTPException(status_code=400, detail="Assignee is inactive")
 
     try:
         # Сохраняем историю и применяем каждое изменение
@@ -412,6 +425,7 @@ def update_issue(
                 field_name=field,
                 old_value=old_value,
                 new_value=new_value,
+                actor_id=current_user.id,
             )
 
             setattr(issue, field, new_value)

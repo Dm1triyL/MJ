@@ -1,11 +1,20 @@
 
 import { NavLink } from 'react-router'
 
-function Sidebar() {
+import type { User } from '../../types/auth'
+
+type SidebarProps = {
+  currentUser?: User | null
+  onLogout?: () => void
+}
+
+function Sidebar({ currentUser, onLogout }: SidebarProps) {
   const navItems = [
     { label: 'Projects', path: '/projects' },
     { label: 'My tasks', path: '/my-tasks' },
     { label: 'Dashboard', path: '/dashboard' },
+    { label: 'Users', path: '/users' },
+    { label: 'Profile', path: '/profile' },
   ]
 
   return (
@@ -39,8 +48,18 @@ function Sidebar() {
 
       <div className="mt-auto p-4 border-t border-slate-700">
         <div className="text-sm text-slate-400">
-          Personal workspace
+          {currentUser ? `Signed in as ${currentUser.username}` : 'Personal workspace'}
         </div>
+
+        {onLogout && (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="mt-3 w-full rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
+          >
+            Log out
+          </button>
+        )}
       </div>
 
     </aside>

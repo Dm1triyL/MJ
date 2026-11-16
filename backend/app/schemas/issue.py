@@ -46,7 +46,7 @@ class IssueCreate(BaseModel):
     sprint_id: int | None = None
 
     assignee_id: int | None = None
-    reporter_id: int
+    reporter_id: int | None = None
 
     due_date: date | None = None
 

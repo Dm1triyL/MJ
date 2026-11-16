@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import engine
+from app.core.security import get_current_user
 from app.models.comment import Comment
 from app.models.issue import Issue
 from app.models.user import User
@@ -15,6 +16,7 @@ from app.schemas.comment import (
 router = APIRouter(
     prefix="/comments",
     tags=["Comments"],
+    dependencies=[Depends(get_current_user)],
 )
 
 
@@ -32,6 +34,7 @@ def create_comment(
     issue_id: int,
     comment_data: CommentCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     # Проверяем существование задачи
     issue = db.get(Issue, issue_id)
@@ -42,18 +45,9 @@ def create_comment(
             detail="Issue not found",
         )
 
-    # Проверяем существование автора
-    author = db.get(User, comment_data.author_id)
-
-    if author is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Author not found",
-        )
-
     new_comment = Comment(
         issue_id=issue_id,
-        author_id=comment_data.author_id,
+        author_id=current_user.id,
         body=comment_data.body,
     )
 

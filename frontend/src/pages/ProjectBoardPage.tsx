@@ -8,6 +8,13 @@ import type { Project } from '../api/projects'
 
 import { getIssues, updateIssue } from '../api/issues'
 import type { Issue } from '../api/issues'
+import { getUsers } from '../api/users'
+import UserPicker from '../components/UserPicker'
+import type { User } from '../types/auth'
+
+type ProjectBoardPageProps = {
+  currentUser: User | null
+}
 
 const boardStatuses = [
   'Backlog',
@@ -17,12 +24,15 @@ const boardStatuses = [
   'Done',
 ] as const
 
-function ProjectBoardPage() {
+function ProjectBoardPage({ currentUser }: ProjectBoardPageProps) {
   const { projectId } = useParams()
   const navigate = useNavigate()
 
   const [project, setProject] = useState<Project | null>(null)
   const [issues, setIssues] = useState<Issue[]>([])
+  const [users, setUsers] = useState<User[]>([])
+  const [selectedUserId, setSelectedUserId] = useState<number | 'all' | null>('all')
+  const [showOnlyMyTasks, setShowOnlyMyTasks] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [draggedIssueId, setDraggedIssueId] = useState<number | null>(null)
@@ -41,9 +51,10 @@ function ProjectBoardPage() {
         setIsLoading(true)
         setError(null)
 
-        const [projectsData, issuesData] = await Promise.all([
+        const [projectsData, issuesData, usersData] = await Promise.all([
           getProjects(),
           getIssues(Number(projectId)),
+          getUsers(),
         ])
 
         const currentProject = projectsData.find(
@@ -57,6 +68,7 @@ function ProjectBoardPage() {
 
         setProject(currentProject)
         setIssues(issuesData)
+        setUsers(usersData)
       } catch {
         setError('Failed to load project board')
       } finally {
@@ -131,6 +143,27 @@ function ProjectBoardPage() {
     }
   }
 
+  const effectiveAssigneeId = showOnlyMyTasks
+    ? currentUser?.id ?? 'all'
+    : selectedUserId
+
+  const visibleIssues = effectiveAssigneeId === 'all'
+    ? issues
+    : issues.filter((issue) => issue.assignee_id === effectiveAssigneeId)
+
+  const getUserDisplayName = (userId: number | null | undefined) => {
+    if (userId === null || userId === undefined) {
+      return 'Unassigned'
+    }
+
+    const matchedUser = users.find((user) => user.id === userId)
+    if (!matchedUser) {
+      return `User #${userId}`
+    }
+
+    return matchedUser.full_name || matchedUser.username
+  }
+
   if (isLoading) {
     return <div className="p-6 text-slate-500">Loading board...</div>
   }
@@ -151,7 +184,7 @@ function ProjectBoardPage() {
 
   return (
     <main className="w-full p-6">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex items-center justify-between gap-4">
         <div>
           <Link
             to={`/projects/${project.id}`}
@@ -165,16 +198,45 @@ function ProjectBoardPage() {
           </h1>
 
           <p className="mt-1 text-sm text-slate-500">
-            {project.key} · {issues.length} issues
+            {project.key} · {visibleIssues.length} issues
           </p>
         </div>
 
-        <Link
-          to={`/projects/${project.id}/issues/new`}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-        >
-          Create issue
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-600">
+            <input
+              type="checkbox"
+              checked={showOnlyMyTasks}
+              onChange={(event) => {
+                const checked = event.target.checked
+                setShowOnlyMyTasks(checked)
+                setSelectedUserId(checked && currentUser ? currentUser.id : 'all')
+              }}
+            />
+            Only my tasks
+          </label>
+
+          <div className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-600">
+            <span>Assignee</span>
+            <UserPicker
+              users={users}
+              value={showOnlyMyTasks && currentUser ? currentUser.id : selectedUserId}
+              allowAll
+              allowUnassigned
+              onChange={(value) => {
+                setSelectedUserId(value)
+                setShowOnlyMyTasks(false)
+              }}
+            />
+          </div>
+
+          <Link
+            to={`/projects/${project.id}/issues/new`}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            Create issue
+          </Link>
+        </div>
       </div>
 
       {actionError && (
@@ -186,7 +248,7 @@ function ProjectBoardPage() {
       <div className="overflow-x-auto pb-4">
         <div className="grid min-w-[1100px] grid-cols-5 gap-4">
           {boardStatuses.map((status) => {
-            const columnIssues = issues.filter(
+            const columnIssues = visibleIssues.filter(
               (issue) => issue.status === status,
             )
 
@@ -235,7 +297,11 @@ function ProjectBoardPage() {
                         {issue.summary}
                       </p>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <div className="mt-3 rounded bg-slate-50 px-2 py-1 text-xs text-slate-600">
+                        Assignee: {getUserDisplayName(issue.assignee_id)}
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                         <span className="rounded bg-slate-100 px-2 py-1 text-slate-600">
                           {issue.priority ?? 'No priority'}
                         </span>

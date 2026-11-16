@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import engine
+from app.core.security import get_current_user
 from app.models.project import Project
 from app.schemas.project import ProjectRead, ProjectCreate, ProjectUpdate
 
@@ -10,6 +11,7 @@ from app.schemas.project import ProjectRead, ProjectCreate, ProjectUpdate
 router = APIRouter(
     prefix="/projects",
     tags=["Projects"],
+    dependencies=[Depends(get_current_user)],
 )
 
 

@@ -208,8 +208,6 @@ export interface components {
     schemas: {
         /** CommentCreate */
         CommentCreate: {
-            /** Author Id */
-            author_id: number;
             /** Body */
             body: string;
         };

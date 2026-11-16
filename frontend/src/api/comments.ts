@@ -3,7 +3,9 @@ import api from './client'
 import type { components } from '../types/api'
 
 export type Comment = components['schemas']['CommentRead']
-export type CommentCreate = components['schemas']['CommentCreate']
+export type CommentCreate = {
+  body: string
+}
 export type CommentUpdate = components['schemas']['CommentUpdate']
 
 export async function getComments(issueId: number): Promise<Comment[]> {

@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import {
   getProjects,
@@ -16,6 +16,7 @@ import type {
 } from '../api/projects'
 
 function ProjectsListPage() {
+  const navigate = useNavigate()
   const [projects, setProjects] = useState<Project[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -320,12 +321,14 @@ function ProjectsListPage() {
           {projects.map((project) => (
             <div
               key={project.id}
-              className="bg-white rounded-xl border border-slate-200 p-6 hover:shadow-md transition-shadow"
+              onClick={() => navigate(`/projects/${project.id}/board`)}
+              className="cursor-pointer bg-white rounded-xl border border-slate-200 p-6 hover:shadow-md transition-shadow"
             >
               <div className="flex items-start justify-between">
                 <h3 className="text-lg font-semibold text-slate-800">
                   <Link
-                    to={`/projects/${project.id}`}
+                    to={`/projects/${project.id}/board`}
+                    onClick={(event) => event.stopPropagation()}
                     className="hover:text-blue-600"
                   >
                     {project.name}
@@ -355,6 +358,7 @@ function ProjectsListPage() {
   <div className="flex gap-4">
     <Link
       to={`/projects/${project.id}`}
+      onClick={(event) => event.stopPropagation()}
       className="text-sm font-medium text-blue-600 hover:text-blue-700"
     >
       Open project →
@@ -362,6 +366,7 @@ function ProjectsListPage() {
 
     <Link
       to={`/projects/${project.id}/board`}
+      onClick={(event) => event.stopPropagation()}
       className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
     >
       Open board →
@@ -370,14 +375,20 @@ function ProjectsListPage() {
 
   <div className="flex justify-end gap-2">
                   <button
-                    onClick={() => handleEditProject(project)}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      handleEditProject(project)
+                    }}
                     className="px-3 py-1.5 text-sm border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50"
                   >
                     Edit
                   </button>
 
                   <button
-                    onClick={() => handleDeleteProject(project)}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      void handleDeleteProject(project)
+                    }}
                     disabled={deletingProjectId === project.id}
                     className="px-3 py-1.5 text-sm border border-red-200 text-red-600 rounded-lg hover:bg-red-50 disabled:opacity-50"
                   >

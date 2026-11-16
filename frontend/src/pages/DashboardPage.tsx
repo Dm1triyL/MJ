@@ -24,6 +24,9 @@ import type { Project } from '../api/projects'
 
 import { searchIssues } from '../api/issues'
 import type { Issue } from '../api/issues'
+import { getUsers } from '../api/users'
+import UserPicker from '../components/UserPicker'
+import type { User } from '../types/auth'
 
 type ChartFilter = {
   kind: 'status' | 'priority' | 'type'
@@ -150,7 +153,9 @@ function IssueResults({
 function DashboardPage() {
   const [analytics, setAnalytics] = useState<AnalyticsOverview | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
+  const [users, setUsers] = useState<User[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState('')
+  const [selectedUserId, setSelectedUserId] = useState<number | 'all'>('all')
 
   const [isLoading, setIsLoading] = useState(true)
   const [isLoadingProjects, setIsLoadingProjects] = useState(true)
@@ -182,6 +187,18 @@ function DashboardPage() {
     loadProjects()
   }, [])
 
+  useEffect(() => {
+    async function loadUsers() {
+      try {
+        setUsers(await getUsers())
+      } catch (error) {
+        console.error('Failed to load users:', error)
+      }
+    }
+
+    void loadUsers()
+  }, [])
+
   // Загрузка аналитики
   useEffect(() => {
     async function loadAnalytics() {
@@ -190,9 +207,14 @@ function DashboardPage() {
         setError(null)
 
         const data = await getAnalyticsOverview(
-          selectedProjectId
-            ? { project_id: Number(selectedProjectId) }
-            : {},
+          {
+            ...(selectedProjectId
+              ? { project_id: Number(selectedProjectId) }
+              : {}),
+            ...(selectedUserId !== 'all'
+              ? { assignee_id: selectedUserId }
+              : {}),
+          },
         )
 
         setAnalytics(data)
@@ -205,16 +227,21 @@ function DashboardPage() {
     }
 
     loadAnalytics()
-  }, [selectedProjectId])
+  }, [selectedProjectId, selectedUserId])
 
   // Загрузка задач для матрицы
   useEffect(() => {
     async function loadMatrixIssues() {
       try {
         const data = await searchIssues(
-          selectedProjectId
-            ? { project_id: Number(selectedProjectId) }
-            : {},
+          {
+            ...(selectedProjectId
+              ? { project_id: Number(selectedProjectId) }
+              : {}),
+            ...(selectedUserId !== 'all'
+              ? { assignee_id: selectedUserId }
+              : {}),
+          },
         )
 
         setMatrixIssues(data)
@@ -225,7 +252,7 @@ function DashboardPage() {
     }
 
     loadMatrixIssues()
-  }, [selectedProjectId])
+  }, [selectedProjectId, selectedUserId])
 
   // Загрузка задач при выборе элемента диаграммы
   useEffect(() => {
@@ -241,6 +268,9 @@ function DashboardPage() {
         const filters = {
           ...(selectedProjectId
             ? { project_id: Number(selectedProjectId) }
+            : {}),
+          ...(selectedUserId !== 'all'
+            ? { assignee_id: selectedUserId }
             : {}),
           ...(selectedChartFilter.kind === 'status'
             ? { status: selectedChartFilter.value }
@@ -264,7 +294,7 @@ function DashboardPage() {
     }
 
     loadChartIssues()
-  }, [selectedChartFilter, selectedProjectId])
+  }, [selectedChartFilter, selectedProjectId, selectedUserId])
 
   function toggleChartFilter(next: NonNullable<ChartFilter>) {
     setSelectedQuadrant(null)
@@ -370,6 +400,7 @@ function DashboardPage() {
           </p>
         </div>
 
+        <div className="flex flex-wrap gap-3">
         <div className="flex flex-col gap-1">
           <label
             htmlFor="project-filter"
@@ -397,6 +428,24 @@ function DashboardPage() {
               </option>
             ))}
           </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-sm font-medium text-slate-600">
+            Assignee
+          </label>
+          <UserPicker
+            users={users}
+            value={selectedUserId}
+            allowAll
+            onChange={(value) => {
+              if (value === 'all' || typeof value === 'number') {
+                setSelectedUserId(value)
+              }
+              setSelectedChartFilter(null)
+              setSelectedQuadrant(null)
+            }}
+          />
+        </div>
         </div>
       </div>
 
